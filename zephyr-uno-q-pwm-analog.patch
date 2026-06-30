@@ -1,0 +1,68 @@
+--- cf-orig/src/AnalogOutputFirmata.cpp	2026-04-29 17:30:09
++++ cf-patched/src/AnalogOutputFirmata.cpp	2026-04-29 17:30:29
+@@ -32,7 +32,17 @@
+ 
+ void AnalogOutputFirmata::setupPwmPin(byte pin)
+ {
++#if !defined(ARDUINO_ARCH_ZEPHYR)
++    // On AVR / SAMD / classic STM32 Arduino cores GPIO and PWM share
++    // registers, so pinMode(OUTPUT) is the conventional pre-step. On
++    // the Zephyr Arduino core (e.g. UNO Q, FQBN arduino:zephyr:unoq)
++    // GPIO and PWM are separate Zephyr device drivers competing for
++    // the same physical pin — claiming it as GPIO here permanently
++    // overrides the alt-function pinctrl applied at boot, after which
++    // analogWrite() updates the timer registers but never reaches the
++    // pin. Skip the claim and let analogWrite bind the PWM driver.
+     pinMode(PIN_TO_PWM(pin), OUTPUT);
++#endif
+     analogWrite(PIN_TO_PWM(pin), 0);
+ }
+ 
+--- cf-orig/src/AnalogInputFirmata.cpp	2026-04-29 17:30:09
++++ cf-patched/src/AnalogInputFirmata.cpp	2026-04-29 17:30:41
+@@ -78,9 +78,15 @@
+   if (FIRMATA_IS_PIN_ANALOG(pin)) {
+     if (mode == PIN_MODE_ANALOG) {
+       reportAnalog(PIN_TO_ANALOG(pin), true, pin); // turn on reporting
++#if !defined(ARDUINO_ARCH_ZEPHYR)
++      // See AnalogOutputFirmata::setupPwmPin for the rationale: on
++      // Zephyr, claiming the pin as GPIO INPUT here blocks the ADC
++      // driver from ever binding it, so analogRead returns a stale
++      // floating value after the first call.
+       if (IS_PIN_DIGITAL(pin)) {
+         pinMode(PIN_TO_DIGITAL(pin), INPUT); // disable output driver
+       }
++#endif
+       return true;
+     } else {
+       reportAnalog(PIN_TO_ANALOG(pin), false, pin); // turn off reporting
+--- cf-orig/examples/ConfigurableFirmata/ConfigurableFirmata.ino	2026-04-29 17:30:09
++++ cf-patched/examples/ConfigurableFirmata/ConfigurableFirmata.ino	2026-04-29 17:30:53
+@@ -131,14 +131,24 @@
+ #ifndef ESP32 
+ 	for (byte i = 0; i < TOTAL_PINS; i++) 
+ 	{
+-		if (FIRMATA_IS_PIN_ANALOG(i)) 
++		if (FIRMATA_IS_PIN_ANALOG(i))
+ 		{
+ 			Firmata.setPinMode(i, PIN_MODE_ANALOG);
+-		} 
+-		else if (IS_PIN_DIGITAL(i)) 
++		}
++#if !defined(ARDUINO_ARCH_ZEPHYR)
++		// On the Zephyr Arduino core (e.g. UNO Q), forcing every digital
++		// pin into OUTPUT here permanently claims it for the GPIO driver
++		// and overrides the alt-function pinctrl that the PWM/I2C/SPI
++		// drivers installed at Zephyr boot. Subsequent analogWrite()
++		// calls update the timer registers but never reach the pin
++		// because pinctrl is only applied at driver init, not per call.
++		// Leave digital pins alone here; a later explicit SET_PIN_MODE
++		// will install whichever mode the host actually wants.
++		else if (IS_PIN_DIGITAL(i))
+ 		{
+ 			Firmata.setPinMode  (i, PIN_MODE_OUTPUT);
+ 		}
++#endif
+ 	}
+ #endif
+ 	firmataExt.reset();

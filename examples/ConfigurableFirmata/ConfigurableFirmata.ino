@@ -19,7 +19,7 @@ const int NETWORK_PORT = 27016;
 // Note that the SERVO module currently is not supported on ESP32 or on the Zephyr-based Arduino cores
 // (e.g. Arduino UNO Q), which do not ship a Servo library. So either disable this or patch the library.
 #if !defined(ESP32) && !defined(ARDUINO_ARCH_ZEPHYR)
-#define ENABLE_SERVO
+// #define ENABLE_SERVO
 #endif
 
 // #define ENABLE_ACCELSTEPPER
